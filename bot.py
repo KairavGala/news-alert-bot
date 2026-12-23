@@ -1,4 +1,5 @@
 ﻿import os, json, feedparser, requests
+from datetime import datetime, timezone
 from openai import OpenAI
 
 TELEGRAM_TOKEN = os.environ["TELEGRAM_TOKEN"]
@@ -23,29 +24,41 @@ RSS_FEEDS = [
 ]
 
 STATE_FILE = "seen.json"
+LOG_FILE = "alerts_log.json"
+
 seen = set(json.load(open(STATE_FILE))) if os.path.exists(STATE_FILE) else set()
+alerts_log = json.load(open(LOG_FILE)) if os.path.exists(LOG_FILE) else []
 
 def send_telegram(msg: str):
     url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
-    requests.post(url, json={"chat_id": TELEGRAM_CHAT_ID, "text": msg, "parse_mode": "Markdown"}, timeout=15)
+    requests.post(
+        url,
+        json={"chat_id": TELEGRAM_CHAT_ID, "text": msg, "disable_web_page_preview": False},
+        timeout=15,
+    )
 
-def evaluate_headline(title: str, summary: str) -> str | None:
-    prompt = f"""You are a breaking-news trading analyst.
+def analyze_headline(title: str, summary: str) -> str | None:
+    prompt = f"""You are a sharp, pragmatic trading research assistant helping a retail trader in India (NSE/BSE + US stocks).
+Analyze this news:
 Headline: {title}
 Summary: {summary}
 
-If this is a high-impact catalyst (earnings surprise, index inclusion, major contract, guidance change, RBI/Fed move, regulatory ruling) worth manually reviewing for a trade right now, reply with:
-SIGNAL: [BUY/SELL/WATCH] | [TICKER] | [1-sentence reason]
+If this is NOT a genuinely market-moving catalyst (earnings surprise, guidance shift, major contract/order, index change, RBI/Fed/inflation surprise, regulatory ruling, M&A), reply with EXACTLY: NONE
 
-Otherwise reply with exactly: NONE"""
+Otherwise, write a concise, punchy trade-idea review in this exact format:
+BIAS: [BUY IDEA / SELL IDEA / WATCH FOR DIP / WATCH BREAKOUT / HEDGE / SKIP] | [TICKER or INDEX]
+THE PLAY: (1-2 sentences on the profit opportunity / angle — e.g., why it could move and which direction favors risk-reward)
+CONFIRMATION: (1 quick thing to check before entering — e.g., volume, opening range, bond yields, or Nifty/US futures)
+RISK: (1 short line on what invalidates the idea)"""
+
     res = client.chat.completions.create(
         model=MODEL_ID,
         messages=[{"role": "user", "content": prompt}],
-        max_tokens=80,
-        timeout=20,
+        max_tokens=200,
+        timeout=25,
     )
     out = res.choices[0].message.content.strip()
-    return None if out == "NONE" else out
+    return None if out.upper() == "NONE" else out
 
 new_seen = list(seen)
 for feed_url in RSS_FEEDS:
@@ -57,11 +70,20 @@ for feed_url in RSS_FEEDS:
                 continue
             seen.add(uid)
             new_seen.append(uid)
-            signal = evaluate_headline(entry.title, entry.get("summary", ""))
-            if signal:
-                send_telegram(f"🚨 *Trade Alert*\n{signal}\n\n_{entry.title}_\n{entry.link}")
+            review = analyze_headline(entry.title, entry.get("summary", ""))
+            if review:
+                msg = f"📊 Trade Idea Review\n\n{review}\n\n📰 {entry.title}\n{entry.link}"
+                send_telegram(msg)
+                alerts_log.append({
+                    "time": datetime.now(timezone.utc).isoformat(),
+                    "title": entry.title,
+                    "link": entry.link,
+                    "review": review,
+                })
     except Exception as e:
         print(f"Feed error ({feed_url}): {e}")
 
 with open(STATE_FILE, "w") as f:
     json.dump(new_seen[-500:], f)
+with open(LOG_FILE, "w") as f:
+    json.dump(alerts_log[-100:], f, indent=2)
