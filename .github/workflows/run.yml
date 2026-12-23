@@ -27,4 +27,8 @@ jobs:
           git config user.name "github-actions"
           git config user.email "actions@github.com"
           git add seen.json
+          [ ! -f alerts_log.json ] || git add alerts_log.json
+          [ ! -f alerts_log.json ] || git add alerts_log.json
           git diff --quiet --staged || (git commit -m "Update seen headlines" && git push)
+
+
