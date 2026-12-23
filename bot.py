@@ -38,23 +38,23 @@ def send_telegram(msg: str):
     )
 
 def analyze_headline(title: str, summary: str) -> str | None:
-    prompt = f"""You are a sharp, pragmatic trading research assistant helping a retail trader in India (NSE/BSE + US stocks).
+    prompt = f"""You are a sharp, decisive trading research assistant helping a retail trader in India (NSE/BSE + US stocks).
 Analyze this news:
 Headline: {title}
 Summary: {summary}
 
 If this is NOT a genuinely market-moving catalyst (earnings surprise, guidance shift, major contract/order, index change, RBI/Fed/inflation surprise, regulatory ruling, M&A), reply with EXACTLY: NONE
 
-Otherwise, write a concise, punchy trade-idea review in this exact format:
-BIAS: [BUY IDEA / SELL IDEA / WATCH FOR DIP / WATCH BREAKOUT / HEDGE / SKIP] | [TICKER or INDEX]
-THE PLAY: (1-2 sentences on the profit opportunity / angle — e.g., why it could move and which direction favors risk-reward)
-CONFIRMATION: (1 quick thing to check before entering — e.g., volume, opening range, bond yields, or Nifty/US futures)
-RISK: (1 short line on what invalidates the idea)"""
+Otherwise, do NOT default to vague "WATCH" calls. Pick the single most sensible directional action based on risk-reward and write a punchy review in this exact format:
+CALL: [BUY IDEA / BUY THE DIP / MOMENTUM BREAKOUT / SELL / SHORT IDEA / TAKE PROFIT / HEDGE / SKIP] | [TICKER or INDEX] (Conviction: High/Med)
+WHY IT COULD PROFIT: (1-2 sentences on the specific catalyst and why upside/downside favors making a move here)
+PLAN: (Entry/trigger zone | Target zone | Stop/Invalidation level)
+CHECK: (1 quick thing to confirm before entering — e.g., volume, opening range, bond yields, or Nifty/US futures)"""
 
     res = client.chat.completions.create(
         model=MODEL_ID,
         messages=[{"role": "user", "content": prompt}],
-        max_tokens=200,
+        max_tokens=220,
         timeout=25,
     )
     out = res.choices[0].message.content.strip()
@@ -72,7 +72,7 @@ for feed_url in RSS_FEEDS:
             new_seen.append(uid)
             review = analyze_headline(entry.title, entry.get("summary", ""))
             if review:
-                msg = f"📊 Trade Idea Review\n\n{review}\n\n📰 {entry.title}\n{entry.link}"
+                msg = f"📊 Trade Setup\n\n{review}\n\n📰 {entry.title}\n{entry.link}"
                 send_telegram(msg)
                 alerts_log.append({
                     "time": datetime.now(timezone.utc).isoformat(),
